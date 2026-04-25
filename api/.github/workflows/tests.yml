@@ -1,0 +1,54 @@
+name: Java CI with Maven and Readme Update
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:latest
+        env:
+          POSTGRES_DB: flux_db        # Nome do seu banco
+          POSTGRES_USER: postgres     # Seu usuário (ajuste se for diferente)
+          POSTGRES_PASSWORD: postgres     # Sua senha (ajuste se for diferente)
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up JDK 21
+      uses: actions/setup-java@v4
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+        cache: maven
+
+    - name: Build and Test with Maven
+      # Como o pom.xml está na raiz do Git, não precisa de caminhos complexos
+      run: mvn -B test
+
+    - name: Run Readme Report Script
+      if: always()
+      run: python generate_report.py
+
+    - name: Commit and Push changes
+      if: always()
+      run: |
+        git config --local user.email "github-actions[bot]@users.noreply.github.com"
+        git config --local user.name "github-actions[bot]"
+        # Adiciona o arquivo que está na raiz
+        git add README.md
+        git commit -m "docs: update test report in README" || echo "No changes to commit"
+        git push
