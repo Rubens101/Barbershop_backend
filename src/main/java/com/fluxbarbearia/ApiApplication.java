@@ -1,4 +1,4 @@
-package com.fluxbarbearia.api;
+package com.fluxbarbearia;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
