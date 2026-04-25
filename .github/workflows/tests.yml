@@ -37,7 +37,7 @@ jobs:
 
     - name: Build and Test with Maven
       # Como o pom.xml está na raiz do Git, não precisa de caminhos complexos
-      run: mvn -B test
+      run: mvn -B test --file pom.xml
 
     - name: Run Readme Report Script
       if: always()
