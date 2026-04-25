@@ -28,8 +28,8 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
-          fetch-depth: 0 # Garante que ele baixe o histórico todo para não dar erro no rebase
-          ref: ${{ github.event.pull_request.head.ref }} # Faz o checkout na branch real, não no merge temporário
+        fetch-depth: 0 
+        ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
     - name: Set up JDK 21
       uses: actions/setup-java@v4
