@@ -1,6 +1,8 @@
 package com.fluxbarbearia.api.models;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+import org.hibernate.annotations.ColumnDefault;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -14,11 +16,11 @@ import java.util.List;
 
 @Entity
 @Table(name = "users")
-@Getter // Melhor usar separadamente para controle total
+@Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-public class User implements UserDetails { // IMPORTANTE: Adicionar o "implements UserDetails"
+public class User implements UserDetails {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -30,6 +32,7 @@ public class User implements UserDetails { // IMPORTANTE: Adicionar o "implement
     @Column(nullable = false, unique = true)
     private String email;
 
+    @JsonIgnore
     @Column(nullable = false)
     private String senha;
 
@@ -39,12 +42,24 @@ public class User implements UserDetails { // IMPORTANTE: Adicionar o "implement
 
     private Integer pontosFidelidade = 0;
 
-    // Métodos do UserDetails para o Spring Security
-    
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @ColumnDefault("'CLIENTE'")
+    private PerfilUsuario perfil = PerfilUsuario.CLIENTE;
+
+    @PrePersist
+    public void prePersist() {
+        if (perfil == null) {
+            perfil = PerfilUsuario.CLIENTE;
+        }
+        if (pontosFidelidade == null) {
+            pontosFidelidade = 0;
+        }
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        // Define o papel do usuário. No futuro, você pode ter uma coluna "role" no banco.
-        return List.of(new SimpleGrantedAuthority("ROLE_USER"));
+        return List.of(new SimpleGrantedAuthority("ROLE_" + perfil.name()));
     }
 
     @Override

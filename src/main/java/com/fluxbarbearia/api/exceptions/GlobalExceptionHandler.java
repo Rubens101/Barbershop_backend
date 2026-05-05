@@ -1,34 +1,53 @@
 package com.fluxbarbearia.api.exceptions;
 
+import jakarta.persistence.EntityNotFoundException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.time.Instant;
+import java.util.List;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // Trata os erros do @Valid (ex: Data no passado)
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, String>> handleValidationExceptions(MethodArgumentNotValidException ex) {
-        Map<String, String> errors = new HashMap<>();
-        ex.getBindingResult().getAllErrors().forEach((error) -> {
-            String fieldName = ((FieldError) error).getField();
-            String errorMessage = error.getDefaultMessage();
-            errors.put(fieldName, errorMessage);
-        });
-        return ResponseEntity.badRequest().body(errors);
+    public ResponseEntity<List<DadosErroValidacao>> handleValidationExceptions(MethodArgumentNotValidException ex) {
+        var erros = ex.getFieldErrors();
+        return ResponseEntity.badRequest().body(erros.stream().map(DadosErroValidacao::new).toList());
     }
 
-    // Trata os erros dos seus Services (ex: "Profissional não encontrado")
-    @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<Map<String, String>> handleRuntimeExceptions(RuntimeException ex) {
-        Map<String, String> error = new HashMap<>();
-        error.put("erro", ex.getMessage());
-        return ResponseEntity.badRequest().body(error);
+    @ExceptionHandler(RegraNegocioException.class)
+    public ResponseEntity<ErroPadraoResponse> handleRegraNegocio(RegraNegocioException ex) {
+        ErroPadraoResponse body = new ErroPadraoResponse(ex.getMessage(), Instant.now());
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
+    }
+
+    @ExceptionHandler(EntidadeNaoEncontradaException.class)
+    public ResponseEntity<ErroPadraoResponse> handleEntidadeNaoEncontrada(EntidadeNaoEncontradaException ex) {
+        ErroPadraoResponse body = new ErroPadraoResponse(ex.getMessage(), Instant.now());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
+    }
+
+    @ExceptionHandler(EntityNotFoundException.class)
+    public ResponseEntity<ErroPadraoResponse> handleEntityNotFound(EntityNotFoundException ex) {
+        ErroPadraoResponse body = new ErroPadraoResponse(ex.getMessage(), Instant.now());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErroPadraoResponse> handleAccessDenied(AccessDeniedException ex) {
+        ErroPadraoResponse body = new ErroPadraoResponse("Acesso negado.", Instant.now());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+    }
+
+    private record DadosErroValidacao(String campo, String mensagem) {
+        public DadosErroValidacao(FieldError erro) {
+            this(erro.getField(), erro.getDefaultMessage());
+        }
     }
 }

@@ -1,9 +1,8 @@
 package com.fluxbarbearia.api.models;
 
 import jakarta.persistence.*;
-import jakarta.validation.constraints.Future;
-import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+
 import java.time.LocalDateTime;
 
 @Entity
@@ -15,8 +14,6 @@ public class Agendamento {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @NotNull(message = "A data e hora são obrigatórias")
-    @Future(message = "Você não pode agendar um horário que já passou")
     @Column(nullable = false)
     private LocalDateTime dataHora;
 

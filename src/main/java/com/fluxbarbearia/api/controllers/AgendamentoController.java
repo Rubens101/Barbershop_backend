@@ -1,49 +1,61 @@
 package com.fluxbarbearia.api.controllers;
 
+import com.fluxbarbearia.api.dtos.AgendamentoRequestDTO;
 import com.fluxbarbearia.api.dtos.AgendamentoResponseDTO;
-import com.fluxbarbearia.api.models.Agendamento;
+import com.fluxbarbearia.api.models.User;
 import com.fluxbarbearia.api.services.AgendamentoService;
-
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List; // Import necessário para as listas
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/agendamentos")
 public class AgendamentoController {
 
-    @Autowired
-    private AgendamentoService agendamentoService;
+    private final AgendamentoService agendamentoService;
 
-    // Criar novo agendamento
-    @Operation(summary = "Cria um novo agendamento", description = "Valida conflitos de horário e retorna os dados formatados.")
+    public AgendamentoController(AgendamentoService agendamentoService) {
+        this.agendamentoService = agendamentoService;
+    }
+
+    @Operation(summary = "Cria um novo agendamento", description = "O cliente autenticado é sempre o titular; ignore qualquer id de usuário enviado por engano.")
     @PostMapping
-    public ResponseEntity<AgendamentoResponseDTO> criar(@Valid @RequestBody Agendamento agendamento) {
-        return ResponseEntity.ok(agendamentoService.criarAgendamento(agendamento));
+    public ResponseEntity<AgendamentoResponseDTO> criar(
+            @Valid @RequestBody AgendamentoRequestDTO dados,
+            @AuthenticationPrincipal User logado
+    ) {
+        return ResponseEntity.ok(agendamentoService.criarAgendamento(dados, logado));
     }
 
-    // Listar agendamentos de um usuário específico
-    @Operation(summary = "Lista agendamentos por usuário", description = "Retorna o histórico completo de um cliente específico.")
-    @GetMapping("/usuario/{usuarioId}")
-    public ResponseEntity<List<AgendamentoResponseDTO>> listarPorUsuario(@PathVariable Long usuarioId) {
-        return ResponseEntity.ok(agendamentoService.listarPorUsuario(usuarioId));
+    @Operation(summary = "Lista todos os agendamentos", description = "Restrito a administradores e barbeiros.")
+    @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','BARBEIRO')")
+    public ResponseEntity<List<AgendamentoResponseDTO>> listarTodos() {
+        return ResponseEntity.ok(agendamentoService.listarTodosOrdenadosPorData());
     }
 
-    // Concluir um agendamento (Geralmente usado pelo barbeiro)
+    @Operation(summary = "Lista agendamentos do usuário logado")
+    @GetMapping("/meus-agendamentos")
+    public ResponseEntity<List<AgendamentoResponseDTO>> listarMeusAgendamentos(@AuthenticationPrincipal User logado) {
+        return ResponseEntity.ok(agendamentoService.listarPorUsuario(logado.getId()));
+    }
+
+    @Operation(summary = "Conclui agendamento e credita pontos de fidelidade")
     @PostMapping("/{id}/concluir")
+    @PreAuthorize("hasAnyRole('ADMIN','BARBEIRO')")
     public ResponseEntity<Void> concluir(@PathVariable Long id) {
         agendamentoService.concluirAgendamento(id);
         return ResponseEntity.ok().build();
     }
 
-    // Cancelar um agendamento (Pode ser usado pelo cliente ou barbeiro)
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> cancelar(@PathVariable Long id) {
-        agendamentoService.cancelarAgendamento(id);
-        return ResponseEntity.noContent().build(); // Retorna 204 (Sucesso, sem conteúdo)
+    public ResponseEntity<Void> cancelar(@PathVariable Long id, @AuthenticationPrincipal User logado) {
+        agendamentoService.cancelarAgendamento(id, logado);
+        return ResponseEntity.noContent().build();
     }
 }
