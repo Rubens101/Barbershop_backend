@@ -1,179 +1,197 @@
-# Flux Barbearia — API
+# Flux Barbearia API
 
-API REST em **Spring Boot** para agendamentos em barbearia, cadastro de usuários, fidelidade por pontos e cadastro auxiliar (serviços, profissionais, unidades). Estado atual do repositório: **Spring Boot 3.2.5**, **Java 21**, **PostgreSQL**.
-
-Java
-Spring Boot
-PostgreSQL
+API REST para **agendamento em barbearias**, com **autenticação JWT**, **perfis (RBAC)**, **pontos de fidelidade** e **automações** (lembretes simulados e cancelamento por atraso). Projeto pensado para **portfólio** e evolução incremental.
 
 ---
 
-## Visão geral do fluxo
+## Visão geral
 
-1. **Infraestrutura**: a aplicação sobe com JPA/Hibernate; o schema é criado ou atualizado conforme as entidades (`spring.jpa.hibernate.ddl-auto=update`).
-2. **Dados de apoio** (normalmente criados antes pelos endpoints de cadastro): **unidade**, **serviço**, **profissional** — necessários para montar um agendamento (IDs válidos).
-3. **Cliente**: registro em `/api/usuarios/registrar` → login em `/api/auth/login` → recebe **JWT** (`Bearer`).
-4. **Agendamento**: `POST /api/agendamentos` com usuário, profissional, serviço, unidade e `dataHora`. O serviço aplica **validadores** (data futura, horário de funcionamento, conflito de horário do profissional), persiste com status `PENDENTE` e devolve `AgendamentoResponseDTO`.
-5. **Pós-agendamento**: o cliente lista **só os próprios** agendamentos em `GET /api/agendamentos/meus-agendamentos` (usuário vem do token). Concluir e cancelar usam rotas por `id` (veja *Melhorias sugeridas* quanto a autorização).
+O **Flux Barbearia** centraliza o fluxo entre **cliente**, **equipe** e **unidade**:
 
-```mermaid
-flowchart LR
-  subgraph public [Rotas públicas]
-    R[Registro]
-    L[Login]
-    SW[Swagger]
-  end
-  subgraph token [Com JWT]
-    A[CRUD agendamento / cadastros]
-  end
-  R --> L
-  L -->|Bearer| A
-  SW --> dev[Tela OpenAPI]
-```
+- Cliente **registra-se**, **autentica-se**, consulta **catálogo** (unidades, serviços, profissionais) e **cria agendamentos** vinculados ao próprio usuário do token.
+- Perfis **ADMIN** e **BARBEIRO** gerenciam cadastros, visualizam a agenda geral e **concluem** atendimentos (gerando **pontos de fidelidade**).
+- Um **job agendado** (a cada minuto) simula **notificações** antes do horário e aplica **cancelamento automático** quando o cliente não comparece após a tolerância configurada — **sem apagar registros**, preservando histórico e métricas.
+
+---
+
+## Problemas que o projeto endereça
 
 
+| Dor                               | Como a API ajuda                                                              |
+| --------------------------------- | ----------------------------------------------------------------------------- |
+| Agendamento informal (WhatsApp)   | Estado explícito do agendamento + validações de conflito e horário            |
+| Quem pode fazer o quê             | RBAC com Spring Security + regras em `SecurityConfig` e serviços              |
+| No-show / atraso                  | Status `CANCELADO_COM_TAXA`/`CANCELADO_POR_ATRASO` + débito em `saldoDevedor` |
+| Escalabilidade em listagens       | `Pageable` + DTO de projeção (`AgendamentoResumoDTO`) nas listas paginadas    |
+| Integridade ao “apagar” cadastros | Soft delete (`ativo`) em catálogo quando há vínculos com agendamentos         |
+
+
+---
+
+## Fluxo do projeto (RBAC, fidelidade, automação)
+
+### Papéis
+
+
+| Perfil   | Spring Security | Uso típico                                                                       |
+| -------- | --------------- | -------------------------------------------------------------------------------- |
+| Cliente  | `ROLE_CLIENTE`  | Agenda, vê catálogo autenticado, lista **seus** agendamentos (paginado)          |
+| Barbeiro | `ROLE_BARBEIRO` | Cadastra itens de catálogo, vê agenda geral, conclui atendimentos                |
+| Admin    | `ROLE_ADMIN`    | Tudo acima + lista usuários, exclusões restritas (`DELETE` em catálogo/usuários) |
+
+
+O registro público (`POST /api/usuarios/registrar`) cria sempre **CLIENTE**. Promoção de perfil é feita no banco (ou futura tela admin).
+
+### Fidelidade
+
+Ao **concluir** um agendamento (`POST /api/agendamentos/{id}/concluir`), o sistema credita **10 pontos** ao usuário titular (com proteção para `null`).
+
+Clientes também acumulam um **saldo devedor** (`User.saldoDevedor`) em cenários de **cancelamento tardio** ou **no-show** conforme a política de cancelamento (ver abaixo).
+
+### Automação (resumo)
+
+- **Lembretes:** agendamentos `PENDENTE` com início nos próximos **30 minutos** disparam log simulado nos marcos **~30, ~20 e ~10 minutos** antes (execução **a cada 1 minuto**).
+- **No-show / atraso:** agendamentos `PENDENTE` cuja `dataHora` é **anterior a (agora − 30 minutos)** passam a `CANCELADO_COM_TAXA`, debitando **50% do valor do serviço** no `saldoDevedor` do usuário, com log detalhado.
+
+Detalhes técnicos: `**DOC_AUTOMACAO.md`**.
 
 ---
 
 ## Stack técnica
 
-
-| Camada          | Tecnologias                                                                |
-| --------------- | -------------------------------------------------------------------------- |
-| Web & validação | `spring-boot-starter-web`, `spring-boot-starter-validation`                |
-| Persistência    | `spring-boot-starter-data-jpa`, driver **PostgreSQL**                      |
-| Segurança       | `spring-boot-starter-security`, JWT (**jjwt** 0.11.5), `BCrypt` para senha |
-| Documentação    | **SpringDoc OpenAPI 2.5** (`/swagger-ui.html`, `/v3/api-docs`)             |
-| Outros          | **Lombok**                                                                 |
-
-
-> No `pom.xml` também existe a dependência `com.auth0:java-jwt`; a geração/validação do token no código usa **jjwt** (`TokenService`).
-
----
-
-## Modelo de domínio (resumo)
-
-- **User** (`users`): nome, email único, senha (hash), whatsapp, aniversário, **pontosFidelidade**. Implementa `UserDetails` (papel fixo `ROLE_USER`).
-- **Unidade** (`unidades`): nome, endereço.
-- **Servico** (`servicos`): nome, descrição, preço.
-- **Profissional** (`profissionais`): nome, cargo.
-- **Agendamento** (`agendamentos`): `dataHora`, vínculos com usuário, profissional, serviço, unidade; **status** (`PENDENTE`, `CONCLUIDO`, `CANCELADO`).
-
-Ao **concluir** um agendamento (`POST .../concluir`), o sistema adiciona **10 pontos** de fidelidade ao usuário do agendamento (com proteção para `pontosFidelidade` nulo).
-
----
-
-## Segurança e JWT
-
-- **Filtro** (`SecurityFilter`): lê o header `Authorization: Bearer <token>`, valida o JWT, carrega o usuário por email e preenche o `SecurityContext`.
-- **Token**: HS256, subject = email, expiração **2 horas** (`TokenService`).
-
-### Rotas públicas (sem token)
-
-- `POST /api/auth/login`
-- `POST /api/usuarios/registrar`
-- `GET /api/usuarios` — lista todos os usuários (**atenção**: hoje está liberado sem autenticação; é um ponto sensível para produção).
-- `GET` em documentação Swagger: `/v3/api-docs/`**, `/swagger-ui/**`, `/swagger-ui.html`
-
-### Demais rotas
-
-Exigem **usuário autenticado** (`anyRequest().authenticated()`), inclusive cadastros de serviço/profissional/unidade e operações de agendamento.
-
----
-
-## Endpoints principais
-
-Base URL local padrão: `http://localhost:8080`.
-
-
-| Método | Caminho                               | Auth | Descrição                                                                                                     |
-| ------ | ------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| POST   | `/api/auth/login`                     | Não  | Login; corpo: `email`, `senha`. Resposta: token JWT (`DadosTokenJWT`).                                        |
-| POST   | `/api/usuarios/registrar`             | Não  | Cadastro com validação (`DadosCadastroUsuario`).                                                              |
-| GET    | `/api/usuarios`                       | Não  | Lista todos os usuários (entidade completa).                                                                  |
-| POST   | `/api/usuarios/cadastro`              | Sim  | Alternativa de cadastro recebendo `User` no corpo (`UserController` + `UserService`).                         |
-| POST   | `/api/unidade/cadastro`               | Sim  | Cadastra unidade.                                                                                             |
-| POST   | `/api/servico/cadastro`               | Sim  | Cadastra serviço.                                                                                             |
-| POST   | `/api/profissionais/cadastro`         | Sim  | Cadastra profissional.                                                                                        |
-| POST   | `/api/agendamentos`                   | Sim  | Cria agendamento; corpo JSON com ids aninhados (`usuario`, `profissional`, `servico`, `unidade`, `dataHora`). |
-| GET    | `/api/agendamentos/meus-agendamentos` | Sim  | Lista agendamentos do **usuário do token**.                                                                   |
-| POST   | `/api/agendamentos/{id}/concluir`     | Sim  | Marca como concluído e soma pontos.                                                                           |
-| DELETE | `/api/agendamentos/{id}`              | Sim  | Cancela agendamento.                                                                                          |
-
-
-Documentação interativa: após subir a API, abra **Swagger UI** (por exemplo `http://localhost:8080/swagger-ui.html`).
-
----
-
-## Regras de negócio dos agendamentos
-
-Validações aplicadas antes de salvar (interface `ValidadorAgendamento`, injeção em lista):
-
-1. **ValidadorDataFutura**: não permite data/hora no passado.
-2. **ValidadorHorarioFuncionamento**: rejeita **domingo** e horários fora de **08h–19h** (interpretação por hora do relógio local).
-3. **ValidadorConflitoHorario**: verifica sobreposição em janela de ~58 minutos centrada no horário para o mesmo profissional; ignora agendamentos com status `CANCELADO`.
-
-Bean Validation no modelo: `dataHora` com `@NotNull` e `@Future`.
-
-Erros de validação HTTP e regras de negócio são tratados em `GlobalExceptionHandler` (`MethodArgumentNotValidException` → lista de campos; `RuntimeException` → mensagem em `erro`; `EntityNotFoundException` → 404).
+- **Java 21**
+- **Spring Boot 3.2.x** (Web, Data JPA, Validation, Security)
+- **PostgreSQL**
+- **JWT** (jjwt)
+- **SpringDoc OpenAPI** (Swagger UI + Bearer)
+- **Maven** (wrapper: `mvnw` / `mvnw.cmd`)
+- **Lombok**
 
 ---
 
 ## Como executar localmente
 
-**Pré-requisitos:** JDK 21, Maven, PostgreSQL.
+### Pré-requisitos
 
-1. Crie o banco (o nome deve bater com `spring.datasource.url`). No `application.properties` atual do projeto o JDBC aponta para `jdbc:postgresql://localhost:5432/flux_db`.
-2. Ajuste usuário e senha do PostgreSQL no mesmo arquivo.
-3. **Não commite segredo real**: use variável de ambiente ou perfil para `api.security.token.secret` em produção.
-4. Na raiz do projeto:
+- **JDK 21**
+- **PostgreSQL** em execução
+- Opcional: **Docker** (há `Dockerfile` e `docker-compose.yml` na raiz)
+
+### 1. Clonar
 
 ```bash
-mvn spring-boot:run
+git clone <url-do-repositorio>
+cd Barbershop-api
 ```
 
-A API escuta na porta padrão **8080** (salvo configuração extra).
+### 2. Banco de dados
+
+Crie um banco (ex.: `flux_db`) e um usuário com permissão. O JDBC padrão está em `src/main/resources/application.properties`:
+
+- `SPRING_DATASOURCE_URL` (default `jdbc:postgresql://localhost:5432/flux_db`)
+- `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`
+
+Em desenvolvimento, `spring.jpa.hibernate.ddl-auto=update` ajusta o schema (não use assim em produção sem migrações versionadas).
+
+### 3. Segredo JWT
+
+Defina uma chave forte (mínimo recomendado para HS256: **32+ caracteres**):
+
+```bash
+# Windows PowerShell (exemplo)
+$env:API_SECURITY_TOKEN_SECRET="sua-chave-com-pelo-menos-trinta-e-dois-caracteres!!"
+```
+
+Ou edite o default em `application.properties` apenas em máquina local (não commite segredo real).
+
+### 4. Subir a API
+
+```bash
+./mvnw spring-boot:run
+```
+
+Windows:
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+A API sobe em `**http://localhost:8080**` (salvo configuração extra).
+
+### 5. Documentação interativa
+
+Abra o **Swagger UI**, em geral:
+
+`http://localhost:8080/swagger-ui.html`
+
+Use **Authorize** e informe `Bearer <token>` retornado pelo login.
 
 ---
 
-## Testes e CI
+## Roteiro de teste (Swagger ou Postman)
 
-- Testes automatizados atuais: `ApiApplicationTests` apenas verifica **carga do contexto** Spring (`@SpringBootTest`).
-- GitHub Actions (`.github/workflows/tests.yml`): em push/PR para `main`/`master`, usa **JDK 21**, **PostgreSQL** como serviço (`flux_db`), executa `mvn test` e um script `**generate_report.py`** que pode atualizar o README (commit pelo bot). Se o script ou o push falharem, vale revisar o workflow no repositório remoto.
+1. **Registrar cliente** — `POST /api/usuarios/registrar` (público) com nome, email, senha.
+2. **Login** — `POST /api/auth/login` → copie o **JWT**.
+3. **Authorize** no Swagger com `Bearer <token>`.
+4. **(Admin/Barbeiro)** Cadastre **unidade**, **serviço**, **profissional** (rotas de cadastro exigem perfil adequado).
+5. **Catálogo (autenticado)** — `GET /api/unidade`, `/api/servico`, `/api/profissionais` para obter os **ids**.
+6. **Criar agendamento** — `POST /api/agendamentos` com:
+   - `servicoId`, `unidadeId`, `dataHora` (futura, em **intervalos de 30 minutos** e dentro do horário comercial: seg–sáb 08h–20h, dom 08h–12h);
+   - opcionalmente `profissionalId`; se nulo/omitido, o sistema aloca **automaticamente o primeiro barbeiro livre** para aquele horário.
+7. **Listar “meus”** — `GET /api/agendamentos/meus-agendamentos?page=0&size=20&sort=dataHora,desc`.
+8. **(Admin/Barbeiro)** **Listar todos** — `GET /api/agendamentos?page=0&size=20`.
+9. **Concluir** — `POST /api/agendamentos/{id}/concluir` e confira pontos no usuário.
+10. **Cancelar (com motivo)** — `DELETE /api/agendamentos/{id}` com corpo JSON:
 
----
+    ```json
+    {
+      "motivoCancelamento": "Preciso reagendar"
+    }
+    ```
 
-## Melhorias sugeridas
+    - Se o cancelamento ocorrer **até 1h antes** do horário de início, o status vai para `CANCELADO` **sem taxa**.
+    - Se ocorrer **com menos de 1h** de antecedência, o status vai para `CANCELADO_COM_TAXA` e o usuário passa a dever **50%** do valor do serviço (`User.saldoDevedor`).
+11. **Recuperar senha** — `POST /api/auth/recuperar-senha` com `{ "email": "seu@email" }`.
+    - Gera uma senha temporária, salva encriptada (BCrypt) e registra a **senha em texto puro** apenas no **log do servidor** (para uso em ambiente de desenvolvimento).
 
-Estas observações refletem o código neste repositório, não um roadmap oficial.
-
-**Segurança e produto**
-
-- **Secret JWT** em arquivo versionado: mover para variável de ambiente / secrets do provedor; garantir tamanho adequado para HS256.
-- `**GET /api/usuarios` público** e retorno da entidade completa (incluindo hash de senha no JSON): restringir a papéis administrativos ou remover da resposta campos sensíveis e usar DTO.
-- **Agendamento `POST`**: o corpo pode indicar **qualquer** `usuario.id`; o ideal é que o agendamento seja sempre do usuário autenticado (ou exigir perfil “admin/recepção” para agendar por terceiros).
-- `**concluir` / `cancelar`**: qualquer usuário autenticado pode operar qualquer `id`; adicionar checagem de dono (cliente) ou papel (barbeiro/admin) e retornar **403** quando não autorizado.
-- **Papéis**: hoje só existe `ROLE_USER`; para barbearia real costuma-se separar CLIENTE, BARBEIRO, ADMIN.
-
-**Consistência e manutenção**
-
-- Dois controllers em `/api/usuarios` (`UsuarioController` e `UserController`): unificar fluxo de cadastro e política de senha (`UserService.salvarUsuario` hoje não criptografa senha).
-- **Dependência duplicada de JWT** (Auth0 vs jjwt): remover a não usada para reduzir superfície e confusão.
-- **Exceções**: `RuntimeException` genérica no handler pode mascarar bugs e devolver **400** para erros internos; preferir exceções de domínio com códigos HTTP corretos (404, 409 conflito, etc.).
-- **Horário de funcionamento**: regras fixas no código; evoluir para configuração por unidade e considerar minutos (ex.: último horário do dia).
-
-**Qualidade**
-
-- **Testes**: adicionar testes unitários dos validadores e testes de integração/web dos fluxos críticos (login, agendamento, conflito).
-- **OpenAPI**: configurar esquema de segurança Bearer no SpringDoc para testar rotas protegidas direto no Swagger.
-
-**Documentação e operações**
-
-- Alinhar README com o nome real do banco (`flux_db` vs outros nomes) e com a versão Java (**21**).
-- Em produção: desativar `spring.jpa.show-sql` ou redigir logs; avaliar `ddl-auto` diferente de `update`.
+Para exercitar **automação**, suba a API com agendamento `PENDENTE` no passado (>30 min): após até **1 minuto**, o status deve ir para `**CANCELADO_COM_TAXA`** (veja logs, `saldoDevedor` do usuário e tabela `agendamentos`).
 
 ---
 
-## Licença e contato
+## Paginação e projeção
 
-Defina a licença do projeto no repositório. Metadados de contato da API aparecem em `OpenApiConfig` (ex.: email de suporte no Swagger).
+As listas de agendamentos retornam `**Page<AgendamentoResumoDTO>**` (campos essenciais). Parâmetros típicos:
+
+- `page` (0-based), `size`, `sort` (ex.: `sort=dataHora,desc`)
+
+Limites padrão/máximos: `spring.data.web.pageable.*` em `application.properties`.
+
+---
+
+## Documentação adicional
+
+
+| Arquivo                     | Conteúdo                                    |
+| --------------------------- | ------------------------------------------- |
+| `DOC_AUTOMACAO.md`          | Lembretes, cancelamento por atraso, índices |
+| `IMPLEMENTACAO_CATALOGO.md` | Catálogo, DTOs, RBAC de leitura             |
+| `FINAL_CHECKLIST.md`        | Matriz de `DELETE` e validações             |
+| `REFATORACAO.md`            | Histórico de refatorações anteriores        |
+| `limpeza_dados.sql`         | Script opcional de saneamento no PostgreSQL |
+
+
+---
+
+## Melhorias futuras sugeridas
+
+- **Flyway/Liquibase** e remoção de `ddl-auto=update` em produção.
+- **Filas** (RabbitMQ/Kafka) para notificações reais a partir dos mesmos marcos do job.
+- **Observabilidade**: métricas (Micrometer), tracing, dashboards de no-show.
+- **Testcontainers** para CI sem PostgreSQL local.
+- **Rate limiting** no login e política de refresh token.
+
+---
+
+## Licença
+
+Defina a licença no repositório (ex.: MIT) conforme a intenção do autor.

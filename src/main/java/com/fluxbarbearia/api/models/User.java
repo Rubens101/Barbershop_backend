@@ -11,6 +11,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 
@@ -47,6 +48,17 @@ public class User implements UserDetails {
     @ColumnDefault("'CLIENTE'")
     private PerfilUsuario perfil = PerfilUsuario.CLIENTE;
 
+    /** Perfil de negócio (ex.: barbeiros). Clientes costumam deixar em branco. */
+    private String especialidade;
+
+    @Column(nullable = false)
+    @ColumnDefault("true")
+    private Boolean ativo = true;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    @ColumnDefault("0")
+    private BigDecimal saldoDevedor = BigDecimal.ZERO;
+
     @PrePersist
     public void prePersist() {
         if (perfil == null) {
@@ -54,6 +66,15 @@ public class User implements UserDetails {
         }
         if (pontosFidelidade == null) {
             pontosFidelidade = 0;
+        }
+        if (ativo == null) {
+            ativo = true;
+        }
+        if (saldoDevedor == null) {
+            saldoDevedor = BigDecimal.ZERO;
+        }
+        if (perfil == PerfilUsuario.BARBEIRO && (especialidade == null || especialidade.isBlank())) {
+            especialidade = "Barbeiro";
         }
     }
 
@@ -89,6 +110,6 @@ public class User implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return true;
+        return ativo == null || ativo;
     }
 }

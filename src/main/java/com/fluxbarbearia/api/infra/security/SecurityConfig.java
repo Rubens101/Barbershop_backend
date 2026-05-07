@@ -33,7 +33,18 @@ public class SecurityConfig {
                 .authorizeHttpRequests(req -> req
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/recuperar-senha").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/usuarios/registrar").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, "/api/usuarios/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/servico/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/profissionais/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/unidade/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/agendamentos").hasAnyRole("ADMIN", "BARBEIRO")
+                        .requestMatchers(HttpMethod.POST, "/api/agendamentos/*/concluir").hasAnyRole("ADMIN", "BARBEIRO")
+                        .requestMatchers(HttpMethod.GET, "/api/profissionais").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/servico").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/unidade").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/agendamentos").authenticated()
                         .anyRequest().authenticated())
                 .addFilterBefore(securityFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();

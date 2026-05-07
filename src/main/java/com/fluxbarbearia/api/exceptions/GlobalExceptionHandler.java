@@ -4,7 +4,6 @@ import jakarta.persistence.EntityNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -16,9 +15,13 @@ import java.util.List;
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<List<DadosErroValidacao>> handleValidationExceptions(MethodArgumentNotValidException ex) {
-        var erros = ex.getFieldErrors();
-        return ResponseEntity.badRequest().body(erros.stream().map(DadosErroValidacao::new).toList());
+    public ResponseEntity<ErroValidacaoCamposResponse> handleValidationExceptions(MethodArgumentNotValidException ex) {
+        Instant agora = Instant.now();
+        List<ErroValidacaoCamposResponse.CampoInvalido> campos = ex.getBindingResult().getFieldErrors().stream()
+                .map(fe -> new ErroValidacaoCamposResponse.CampoInvalido(fe.getField(), fe.getDefaultMessage()))
+                .toList();
+        ErroValidacaoCamposResponse body = new ErroValidacaoCamposResponse(agora, campos);
+        return ResponseEntity.badRequest().body(body);
     }
 
     @ExceptionHandler(RegraNegocioException.class)
@@ -41,13 +44,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErroPadraoResponse> handleAccessDenied(AccessDeniedException ex) {
-        ErroPadraoResponse body = new ErroPadraoResponse("Acesso negado.", Instant.now());
+        String mensagem = ex.getMessage() != null && !ex.getMessage().isBlank()
+                ? ex.getMessage()
+                : "Acesso negado. Verifique se seu usuário possui permissão para esta operação.";
+        ErroPadraoResponse body = new ErroPadraoResponse(mensagem, Instant.now());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
     }
 
-    private record DadosErroValidacao(String campo, String mensagem) {
-        public DadosErroValidacao(FieldError erro) {
-            this(erro.getField(), erro.getDefaultMessage());
-        }
-    }
 }

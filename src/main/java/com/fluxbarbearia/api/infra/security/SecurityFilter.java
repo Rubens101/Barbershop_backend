@@ -30,6 +30,11 @@ public class SecurityFilter extends OncePerRequestFilter {
             var subject = tokenService.validarToken(tokenJWT);
             var usuario = repository.findByEmail(subject).orElseThrow();
 
+            if (!usuario.isEnabled()) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                return;
+            }
+
             // Autentica o usuário para o Spring
             var authentication = new UsernamePasswordAuthenticationToken(usuario, null, usuario.getAuthorities());
             SecurityContextHolder.getContext().setAuthentication(authentication);

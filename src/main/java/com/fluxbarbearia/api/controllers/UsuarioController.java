@@ -32,4 +32,10 @@ public class UsuarioController {
     public ResponseEntity<List<UsuarioResponseDTO>> listarTodos() {
         return ResponseEntity.ok(userService.listarTodos());
     }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> remover(@PathVariable Long id) {
+        userService.deletar(id);
+        return ResponseEntity.noContent().build();
+    }
 }

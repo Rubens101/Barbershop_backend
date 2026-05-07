@@ -2,11 +2,18 @@ package com.fluxbarbearia.api.models;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "agendamentos")
+@Table(
+        name = "agendamentos",
+        indexes = {
+                @Index(name = "idx_agendamento_data_hora", columnList = "data_hora"),
+                @Index(name = "idx_agendamento_status", columnList = "status")
+        }
+)
 @Data
 public class Agendamento {
 
@@ -14,7 +21,7 @@ public class Agendamento {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
+    @Column(name = "data_hora", nullable = false)
     private LocalDateTime dataHora;
 
     @ManyToOne
@@ -33,5 +40,21 @@ public class Agendamento {
     @JoinColumn(name = "unidade_id", nullable = false)
     private Unidade unidade;
 
-    private String status; // Ex: "PENDENTE", "CONCLUIDO", "CANCELADO"
+    @Column(nullable = false, length = 48)
+    private String status;
+
+    /** Cópia da duração do serviço no momento do agendamento (conflitos e folga). */
+    @Column(name = "duracao_minutos_snapshot", nullable = false)
+    @ColumnDefault("30")
+    private Integer duracaoMinutosSnapshot = 30;
+
+    @Column(name = "motivo_cancelamento", columnDefinition = "text")
+    private String motivoCancelamento;
+
+    @PrePersist
+    public void prePersistAgendamento() {
+        if (status == null || status.isBlank()) {
+            status = "PENDENTE";
+        }
+    }
 }
