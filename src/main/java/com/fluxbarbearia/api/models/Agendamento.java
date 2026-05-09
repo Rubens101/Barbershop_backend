@@ -3,7 +3,8 @@ package com.fluxbarbearia.api.models;
 import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.ColumnDefault;
-
+import io.swagger.v3.oas.annotations.media.Schema;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.LocalDateTime;
 
 @Entity
@@ -21,6 +22,8 @@ public class Agendamento {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Schema(type = "string", pattern = "dd/MM/yyyy HH:mm", example = "15/05/2026 14:30")
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "dd/MM/yyyy HH:mm")
     @Column(name = "data_hora", nullable = false)
     private LocalDateTime dataHora;
 

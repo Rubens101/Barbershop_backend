@@ -108,8 +108,11 @@ public class User implements UserDetails {
         return true;
     }
 
+    /**
+     * Única regra de habilitação: o flag persistido {@code ativo}. {@code null} é tratado como inativo.
+     */
     @Override
     public boolean isEnabled() {
-        return ativo == null || ativo;
+        return Boolean.TRUE.equals(ativo);
     }
 }

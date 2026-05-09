@@ -1,12 +1,18 @@
 package com.fluxbarbearia.api.dtos;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fluxbarbearia.api.models.Agendamento;
+
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import java.time.LocalDateTime;
 
 @Getter
 public class AgendamentoResponseDTO {
     private Long id;
+
+    @Schema(type = "string", pattern = "dd/MM/yyyy HH:mm", example = "15/05/2026 14:30") // ADICIONE AQUI
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "dd/MM/yyyy HH:mm")
     private LocalDateTime dataHora;
     private String status;
     private String nomeCliente;

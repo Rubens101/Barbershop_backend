@@ -7,6 +7,7 @@ import com.fluxbarbearia.api.dtos.CancelamentoAgendamentoDTO;
 import com.fluxbarbearia.api.models.User;
 import com.fluxbarbearia.api.services.AgendamentoService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter; // Novo Import
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -35,9 +36,10 @@ public class AgendamentoController {
         return ResponseEntity.ok(agendamentoService.criarAgendamento(dados, logado));
     }
 
-    @Operation(summary = "Lista todos os agendamentos (paginado)", description = "Projeção leve + Pageable. Parâmetros: page, size, sort.")
+    @Operation(summary = "Lista todos os agendamentos (paginado)", description = "Interface simplificada para teste.")
     @GetMapping
     public ResponseEntity<Page<AgendamentoResumoDTO>> listarTodos(
+            @Parameter(hidden = true) // Esconde os campos de page, size e sort no Swagger
             @PageableDefault(size = 20, sort = "dataHora", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         return ResponseEntity.ok(agendamentoService.listarTodosOrdenadosPorData(pageable));
@@ -47,6 +49,7 @@ public class AgendamentoController {
     @GetMapping("/meus-agendamentos")
     public ResponseEntity<Page<AgendamentoResumoDTO>> listarMeusAgendamentos(
             @AuthenticationPrincipal User logado,
+            @Parameter(hidden = true) // Esconde aqui também
             @PageableDefault(size = 20, sort = "dataHora", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         return ResponseEntity.ok(agendamentoService.listarPorUsuario(logado.getId(), pageable));

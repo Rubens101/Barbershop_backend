@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import org.hibernate.annotations.ColumnDefault;
-
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalTime;
 
 @Entity
@@ -32,9 +32,11 @@ public class Profissional {
     @ColumnDefault("true")
     private Boolean ativo = true;
 
+    @Schema(type = "string", example = "12:00:00")
     @Column(nullable = false, name = "pausa_almoco_inicio")
     private LocalTime pausaAlmocoInicio = LocalTime.of(12, 0);
 
+    @Schema(type = "string", example = "13:00:00")
     @Column(nullable = false, name = "pausa_almoco_fim")
     private LocalTime pausaAlmocoFim = LocalTime.of(13, 0);
 
